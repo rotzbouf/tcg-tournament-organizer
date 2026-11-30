@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Tournament } from '@/types/tournament'
 import { Match } from '@/types/round'
 import { cn } from '@/lib/utils'
@@ -21,7 +22,7 @@ function winnerId(match: Match): string | null {
   return null
 }
 
-function roundLabel(idx: number, total: number, t: (k: string, o?: Record<string, unknown>) => string): string {
+function roundLabel(idx: number, total: number, t: TFunction): string {
   const fromEnd = total - idx
   if (fromEnd === 1) return t('bracket.final')
   if (fromEnd === 2) return t('bracket.semifinal')
