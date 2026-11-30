@@ -10,6 +10,11 @@ updates:
         update-types:
           - minor
           - patch
+      production-dependencies:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
     ignore:
       # typescript-eslint unterstützt TypeScript 7 noch nicht.
       # Entfernen, sobald typescript-eslint TS 7 unterstützt.
@@ -22,4 +27,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        update-types:
+          - minor
+          - patch
     open-pull-requests-limit: 5
