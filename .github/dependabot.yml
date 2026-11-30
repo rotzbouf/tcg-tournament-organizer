@@ -10,6 +10,12 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # typescript-eslint unterstützt TypeScript 7 noch nicht.
+      # Entfernen, sobald typescript-eslint TS 7 unterstützt.
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions
