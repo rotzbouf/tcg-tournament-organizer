@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-01
+
+### Changed
+- **Electron 45** — Die App-Laufzeit springt von Electron 43 auf 45 (neueres Chromium und Node.js mit den aktuellen Sicherheitskorrekturen). Die Breaking Changes von Electron 44 und 45 betreffen die App nicht: der Preload lädt nur `electron`, die Zwischenablage wird im Renderer nicht genutzt und neue Fenster bleiben blockiert
+- **Verschlüsselte Speicherung auf die neue asynchrone API umgestellt** — Spielstand und Backups werden jetzt über `safeStorage.encryptStringAsync`/`decryptStringAsync` verschlüsselt. Die alten synchronen Funktionen sind in Electron 45 veraltet und fallen mit Electron 46 weg. Bestehende Dateien bleiben lesbar; Schreibvorgänge laufen über eine Warteschlange, damit sie in der richtigen Reihenfolge auf der Platte landen
+- **Abhängigkeits-Updates** — i18next 27 und react-i18next 18, react-router-dom 7.18.7, dazu die Entwicklungswerkzeuge (u. a. vitest 5, jsdom 31, @testing-library/jest-dom 8)
+- **Dependabot gebündelt und automatisch gemergt** — Minor- und Patch-Updates kommen gesammelt und werden bei grüner CI automatisch übernommen; Major-Updates bleiben zur manuellen Prüfung liegen
+
+### Security
+- **cross-spawn und minimatch gepatcht** — cross-spawn 7.1.2 und ein Override für minimatch ab 11.0.1 schließen bekannte ReDoS-Lücken. Betroffen waren nur Build- und Testwerkzeuge, die nicht mit der App ausgeliefert werden
+
 ## [1.7.4] - 2026-10-19
 
 ### Security
