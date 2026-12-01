@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Dependabot gebündelt und automatisch gemergt** — Minor- und Patch-Updates kommen gesammelt und werden bei grüner CI automatisch übernommen; Major-Updates bleiben zur manuellen Prüfung liegen
 
 ### Security
-- **cross-spawn und minimatch gepatcht** — cross-spawn 7.1.2 und ein Override für minimatch ab 11.0.1 schließen bekannte ReDoS-Lücken. Betroffen waren nur Build- und Testwerkzeuge, die nicht mit der App ausgeliefert werden
+- **cross-spawn und minimatch gepatcht** — cross-spawn 7.1.2 schließt zwei Lücken, über die beim Starten von Batch-Dateien unter Windows Befehle bzw. Argumente eingeschleust werden konnten (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh); ein Override hebt minimatch auf mindestens 11.0.1 (ReDoS). Betroffen waren nur Build- und Testwerkzeuge, die nicht mit der App ausgeliefert werden
 
 ## [1.7.4] - 2026-10-19
 
