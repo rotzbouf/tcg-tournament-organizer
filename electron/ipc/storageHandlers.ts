@@ -22,18 +22,21 @@ const BACKUP_TIERS: Array<{ maxAgeMs: number; keepEveryMs: number }> = [
 // losing the keychain) never strands existing data.
 const ENC_PREFIX = 'TCGSAFE1:'
 
-export function isEncryptionActive(): boolean {
+// Uses the async safeStorage API: the sync variants are deprecated in
+// Electron 45 and removed in 46. The async API decrypts data written by the
+// old sync encryptString, so existing state files stay readable.
+export async function isEncryptionActive(): Promise<boolean> {
   try {
-    return safeStorage.isEncryptionAvailable()
+    return await safeStorage.isAsyncEncryptionAvailable()
   } catch {
     return false
   }
 }
 
-function encryptForDisk(plain: string): string {
-  if (!isEncryptionActive()) return plain
+async function encryptForDisk(plain: string): Promise<string> {
+  if (!(await isEncryptionActive())) return plain
   try {
-    return ENC_PREFIX + safeStorage.encryptString(plain).toString('base64')
+    return ENC_PREFIX + (await safeStorage.encryptStringAsync(plain)).toString('base64')
   } catch {
     // Failing the write would lose data; plaintext is the lesser evil.
     return plain
@@ -43,10 +46,13 @@ function encryptForDisk(plain: string): string {
 // Returns the plaintext state JSON, or null if the file is encrypted but
 // cannot be decrypted (keychain changed/unavailable) — callers treat that
 // like a corrupt file and fall back to backups.
-function decryptFromDisk(raw: string): string | null {
+// A rotated key (shouldReEncrypt) needs no handling here: every persist
+// encrypts afresh, so the file picks up the new key on the next write.
+async function decryptFromDisk(raw: string): Promise<string | null> {
   if (!raw.startsWith(ENC_PREFIX)) return raw
   try {
-    return safeStorage.decryptString(Buffer.from(raw.slice(ENC_PREFIX.length), 'base64'))
+    const { result } = await safeStorage.decryptStringAsync(Buffer.from(raw.slice(ENC_PREFIX.length), 'base64'))
+    return result
   } catch {
     return null
   }
@@ -111,9 +117,9 @@ function pruneBackups(): void {
 // Without this guard the first backup ever taken would be the empty state
 // persisted right after first boot, and a corrupt state file could poison
 // the rotation.
-function isWorthBackingUp(raw: string): boolean {
+async function isWorthBackingUp(raw: string): Promise<boolean> {
   try {
-    const plain = decryptFromDisk(raw)
+    const plain = await decryptFromDisk(raw)
     if (plain === null) return false
     const parsed = JSON.parse(plain) as Record<string, unknown> | null
     if (!parsed || typeof parsed !== 'object' || !parsed.tournaments || typeof parsed.tournaments !== 'object') return false
@@ -128,7 +134,7 @@ function isWorthBackingUp(raw: string): boolean {
 
 // Snapshots the current state file into the backup rotation, regardless of
 // how recently the last backup was taken.
-function createBackupNow(): void {
+async function createBackupNow(): Promise<void> {
   const file = stateFile()
   let raw: string
   try {
@@ -136,7 +142,7 @@ function createBackupNow(): void {
   } catch {
     return
   }
-  if (!isWorthBackingUp(raw)) return
+  if (!(await isWorthBackingUp(raw))) return
   fs.mkdirSync(backupDir(), { recursive: true })
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   let target = path.join(backupDir(), `state-${stamp}.json`)
@@ -147,17 +153,27 @@ function createBackupNow(): void {
   pruneBackups()
 }
 
-function maybeCreateBackup(): void {
+async function maybeCreateBackup(): Promise<void> {
   try {
     const newest = listBackupFiles()[0]
     if (newest && Date.now() - newest.createdAt < BACKUP_INTERVAL_MS) return
-    createBackupNow()
+    await createBackupNow()
   } catch { /* backups are best-effort; never block a state write */ }
 }
 
-export function persistState(stateJson: string): void {
+// Encryption is async now, so writes are queued: they reach the disk in the
+// order they were requested and never race on the shared .tmp file.
+let writeQueue: Promise<void> = Promise.resolve()
+
+export function persistState(stateJson: string): Promise<void> {
+  writeQueue = writeQueue.then(() => writeState(stateJson))
+  return writeQueue
+}
+
+async function writeState(stateJson: string): Promise<void> {
   try {
-    maybeCreateBackup()
+    await maybeCreateBackup()
+    const data = await encryptForDisk(stateJson)
     const file = stateFile()
     fs.mkdirSync(path.dirname(file), { recursive: true })
     // Write-then-rename so an app crash mid-write never corrupts the state
@@ -167,7 +183,7 @@ export function persistState(stateJson: string): void {
     const tmp = file + '.tmp'
     const fd = fs.openSync(tmp, 'w')
     try {
-      fs.writeSync(fd, encryptForDisk(stateJson), null, 'utf-8')
+      fs.writeSync(fd, data, null, 'utf-8')
       fs.fsyncSync(fd)
     } finally {
       fs.closeSync(fd)
@@ -201,11 +217,12 @@ export interface LoadedState {
   recoveredAt: number | null
 }
 
-export function loadPersistedState(): LoadedState | null {
+export async function loadPersistedState(): Promise<LoadedState | null> {
+  await writeQueue
   const file = stateFile()
   let fileIsBad = false
   try {
-    const plain = decryptFromDisk(fs.readFileSync(file, 'utf-8'))
+    const plain = await decryptFromDisk(fs.readFileSync(file, 'utf-8'))
     if (plain !== null && isValidStateJson(plain)) return { state: plain, recoveredFrom: null, recoveredAt: null }
     fileIsBad = true
   } catch {
@@ -224,7 +241,7 @@ export function loadPersistedState(): LoadedState | null {
 
   for (const backup of listBackupFiles()) {
     try {
-      const plain = decryptFromDisk(fs.readFileSync(path.join(backupDir(), backup.name), 'utf-8'))
+      const plain = await decryptFromDisk(fs.readFileSync(path.join(backupDir(), backup.name), 'utf-8'))
       if (plain === null || !isValidStateJson(plain)) continue
       return { state: plain, recoveredFrom: backup.name, recoveredAt: backup.createdAt }
     } catch { /* try older backup */ }
@@ -233,13 +250,15 @@ export function loadPersistedState(): LoadedState | null {
   return null
 }
 
-export function readBackupFile(name: string): string {
+export async function readBackupFile(name: string): Promise<string> {
   if (!BACKUP_NAME_RE.test(name)) {
     throw new Error(`Invalid backup name: ${name}`)
   }
   // Restoring will overwrite the live state, so snapshot it first
-  createBackupNow()
-  const plain = decryptFromDisk(fs.readFileSync(path.join(backupDir(), name), 'utf-8'))
+  // Queued like a write, so the snapshot cannot interleave with a persist
+  writeQueue = writeQueue.then(() => createBackupNow())
+  await writeQueue
+  const plain = await decryptFromDisk(fs.readFileSync(path.join(backupDir(), name), 'utf-8'))
   if (plain === null) throw new Error(`Cannot decrypt backup: ${name}`)
   return plain
 }
@@ -247,18 +266,23 @@ export function readBackupFile(name: string): string {
 export function registerStorageHandlers() {
   // Synchronous on purpose: the renderer loads its initial state before the
   // first render, so there is no window where an empty state could be saved.
-  ipcMain.on('storage:load', event => {
+  // The renderer stays blocked in sendSync until returnValue is set, so the
+  // handlers may await the async encryption first.
+  ipcMain.on('storage:load', async event => {
     try {
-      event.returnValue = loadPersistedState()
+      event.returnValue = await loadPersistedState()
     } catch {
       event.returnValue = null
     }
   })
 
   // Synchronous so a flush during beforeunload is guaranteed to complete
-  ipcMain.on('storage:flush', (event, state: string) => {
-    persistState(state)
-    event.returnValue = true
+  ipcMain.on('storage:flush', async (event, state: string) => {
+    try {
+      await persistState(state)
+    } finally {
+      event.returnValue = true
+    }
   })
 
   ipcMain.handle('storage:listBackups', () => listBackupFiles())
