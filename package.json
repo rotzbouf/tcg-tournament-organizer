@@ -29,12 +29,12 @@
   },
   "dependencies": {
     "clsx": "^2.1.1",
-    "i18next": "^27.2.13",
+    "i18next": "^27.2.16",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-i18next": "^18.0.3",
-    "react-router-dom": "^7.18.7",
+    "react-i18next": "^18.0.4",
+    "react-router-dom": "^7.18.8",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
